@@ -22,6 +22,7 @@ export const PRACTICE_LABELS = {
   breath: "Практика дыхания",
   "ideal-day": "Идеальный день",
   "five-whys": "5 почему",
+  chrono: "Дневник времени",
   decision: "Определиться с выбором",
 };
 
@@ -32,6 +33,7 @@ function emptyStore() {
     users: {},
     daily: {},
     events: [],
+    chronoReminders: {},
   };
 }
 
@@ -46,6 +48,10 @@ export function loadStore() {
       users: raw.users && typeof raw.users === "object" ? raw.users : {},
       daily: raw.daily && typeof raw.daily === "object" ? raw.daily : {},
       events: Array.isArray(raw.events) ? raw.events : [],
+      chronoReminders:
+        raw.chronoReminders && typeof raw.chronoReminders === "object"
+          ? raw.chronoReminders
+          : {},
     };
   } catch {
     return emptyStore();
@@ -270,6 +276,56 @@ export function listRecentUsers(store, { offset = 0, limit = 8 } = {}) {
     offset,
     users: users.slice(offset, offset + limit),
   };
+}
+
+function chronoMap(store) {
+  if (!store.chronoReminders || typeof store.chronoReminders !== "object") {
+    store.chronoReminders = {};
+  }
+  return store.chronoReminders;
+}
+
+export function getChronoSub(store, userId) {
+  const sub = chronoMap(store)[String(userId)];
+  return sub && typeof sub === "object" ? sub : null;
+}
+
+/** Create or update one reminder subscription. Does not write the file. */
+export function upsertChronoSub(store, userId, chatId, patch = {}) {
+  const all = chronoMap(store);
+  const id = String(userId);
+  const prev = all[id] && typeof all[id] === "object" ? all[id] : {};
+  const startHour = Number.isInteger(patch.startHour)
+    ? patch.startHour
+    : Number.isInteger(prev.startHour)
+      ? prev.startHour
+      : 9;
+  const endHour = Number.isInteger(patch.endHour)
+    ? patch.endHour
+    : Number.isInteger(prev.endHour)
+      ? prev.endHour
+      : 18;
+  const next = {
+    chatId: Number(chatId) || Number(prev.chatId) || Number(userId),
+    enabled: typeof patch.enabled === "boolean" ? patch.enabled : Boolean(prev.enabled),
+    startHour,
+    endHour,
+    sent: prev.sent && typeof prev.sent === "object" ? prev.sent : {},
+  };
+  all[id] = next;
+  return next;
+}
+
+export function markChronoSent(store, userId, mark) {
+  const sub = getChronoSub(store, userId);
+  if (!sub) return;
+  if (!sub.sent || typeof sub.sent !== "object") sub.sent = {};
+  sub.sent[mark] = new Date().toISOString();
+  const keys = Object.keys(sub.sent);
+  if (keys.length > 48) {
+    keys.sort();
+    for (const key of keys.slice(0, keys.length - 48)) delete sub.sent[key];
+  }
 }
 
 export function parseAdminIdsEnv(raw) {

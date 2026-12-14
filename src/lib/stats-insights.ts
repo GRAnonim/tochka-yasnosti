@@ -29,6 +29,7 @@ const PRACTICE_LABELS: Record<string, string> = {
   breath: "Дыхание",
   "ideal-day": "Идеальный день",
   "five-whys": "5 почему",
+  chrono: "Дневник времени",
 };
 
 export function buildHeroInsight(
@@ -115,6 +116,7 @@ export function practiceChips(stats: StatsSnapshot): PracticeChip[] {
     ["breath", stats.breathCount],
     ["ideal-day", stats.idealDayCount],
     ["five-whys", stats.fiveWhysCount],
+    ["chrono", stats.chronoCount],
   ];
   return pairs
     .filter(([, count]) => count > 0)

@@ -86,6 +86,11 @@ export const PRACTICE_META = {
     blurb: "Когда есть конкретный выбор: мягкий разбор по шагам.",
     pace: "Короткий разбор",
   },
+  chrono: {
+    title: "Дневник времени",
+    blurb: "Каждый час коротко: чем занимались и что получилось завершить.",
+    pace: "В течение дня",
+  },
 } as const;
 
 /** Groups help the eye scan a long list without rainbow categories.
@@ -94,7 +99,7 @@ export const PRACTICE_MENU_GROUPS = [
   {
     id: "day",
     title: "День и чувства",
-    items: ["mood", "gratitude", "emotions"],
+    items: ["mood", "gratitude", "emotions", "chrono"],
   },
   {
     id: "thoughts",

@@ -149,6 +149,26 @@ export type FiveWhysPractice = {
   createdAt: string;
 };
 
+/** One hour of the time log. `hour` is the start hour (9 → 9–10). */
+export type ChronoSlot = {
+  hour: number;
+  note: string;
+  tasks: string[];
+};
+
+/** One calendar day of «Дневник времени». Edited in place, not appended. */
+export type ChronoPractice = {
+  id: string;
+  kind: "chrono";
+  /** Local calendar day, YYYY-MM-DD. */
+  date: string;
+  startHour: number;
+  endHour: number;
+  slots: ChronoSlot[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type PracticeEntry =
   | MoodPractice
   | GratitudePractice
@@ -158,7 +178,8 @@ export type PracticeEntry =
   | WheelPractice
   | BreathPractice
   | IdealDayPractice
-  | FiveWhysPractice;
+  | FiveWhysPractice
+  | ChronoPractice;
 
 export type AppState = {
   version: 2;
@@ -184,6 +205,7 @@ export type Screen =
   | "breath"
   | "ideal-day"
   | "five-whys"
+  | "chrono"
   | "practice-log"
   | "practice-done"
   | "new-situation"

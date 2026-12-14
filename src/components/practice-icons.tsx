@@ -106,6 +106,16 @@ function IconIdealDay(props: IconProps) {
   );
 }
 
+/** Quiet clock — time log */
+function IconChrono(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="7.2" />
+      <path d="M12 8.2V12.2l2.4 1.5" />
+    </BaseIcon>
+  );
+}
+
 /** Nested depth — five whys */
 function IconFiveWhys(props: IconProps) {
   return (
@@ -234,6 +244,7 @@ const PRACTICE_ICONS = {
   breath: IconBreath,
   "ideal-day": IconIdealDay,
   "five-whys": IconFiveWhys,
+  chrono: IconChrono,
   decision: IconDecision,
   log: IconLog,
   stats: IconStats,

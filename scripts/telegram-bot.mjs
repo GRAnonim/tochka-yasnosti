@@ -12,8 +12,10 @@ import { createServer } from "http";
 import { resolve } from "path";
 import {
   claimAdmin,
+  getChronoSub,
   listRecentUsers,
   loadStore,
+  markChronoSent,
   mergeAdminIds,
   parseAdminIdsEnv,
   PRACTICE_LABELS,
@@ -22,7 +24,9 @@ import {
   recordBotTouch,
   saveStore,
   summarize,
+  upsertChronoSub,
 } from "./bot-stats.mjs";
+import { dueReminder, parseChronoCommand } from "./chrono-reminders.mjs";
 
 function loadEnvLocal() {
   const path = resolve(process.cwd(), ".env.local");
@@ -87,15 +91,71 @@ function startText(firstName) {
     "▫️ нажмите кнопку ниже «Открыть приложение»",
     "▫️ или слева внизу у поля ввода — меню «Точка ясности»",
     "",
+    "Дневник времени — короткие заметки по часам. Команда /chrono включает мягкое напоминание в конце каждого часа.",
+    "",
     "🕊️ Это не терапия и не диагноз. При тяжёлом состоянии обратитесь к специалисту.",
   ].join("\n");
+}
+
+function chronoAppUrl() {
+  const join = WEBAPP.includes("?") ? "&" : "?";
+  return `${WEBAPP}${join}practice=chrono`;
 }
 
 function startMarkup() {
   return {
     inline_keyboard: [
       [{ text: "Открыть приложение", web_app: { url: WEBAPP } }],
+      [{ text: "Дневник времени", web_app: { url: chronoAppUrl() } }],
     ],
+  };
+}
+
+function chronoWindowLabel(sub) {
+  const start = Number.isInteger(sub?.startHour) ? sub.startHour : 9;
+  const end = Number.isInteger(sub?.endHour) ? sub.endHour : 18;
+  return `с ${start}:00 до ${end}:00 (Москва)`;
+}
+
+function chronoStatusText(sub) {
+  const window = chronoWindowLabel(sub);
+  if (!sub?.enabled) {
+    return [
+      "Напоминания о дневнике времени выключены.",
+      "",
+      `Если включить, в конце каждого часа ${window} придёт короткий вопрос: чем вы были заняты.`,
+      "",
+      "Другое окно можно задать командой, например /chrono 9 18.",
+    ].join("\n");
+  }
+  return [
+    "Напоминания включены.",
+    "",
+    `В конце каждого часа ${window} я спрошу, чем вы занимались, и пришлю кнопку в дневник.`,
+    "",
+    "Выключить — кнопкой ниже или командой /chrono off.",
+    "Другое окно: /chrono 8 20",
+  ].join("\n");
+}
+
+function chronoMarkup(enabled) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: enabled ? "Выключить напоминания" : "Включить напоминания",
+          callback_data: enabled ? "chrono:off" : "chrono:on",
+        },
+      ],
+      [{ text: "Открыть дневник", web_app: { url: chronoAppUrl() } }],
+    ],
+  };
+}
+
+function chronoReply(sub) {
+  return {
+    text: chronoStatusText(sub),
+    reply_markup: chronoMarkup(Boolean(sub?.enabled)),
   };
 }
 
@@ -288,6 +348,7 @@ async function syncAdminCommands() {
     commands: [
       { command: "start", description: "Открыть Точку ясности" },
       { command: "app", description: "Открыть приложение" },
+      { command: "chrono", description: "Напоминания: дневник времени" },
     ],
   });
   for (const id of adminIds()) {
@@ -295,6 +356,7 @@ async function syncAdminCommands() {
       commands: [
         { command: "start", description: "Открыть Точку ясности" },
         { command: "app", description: "Открыть приложение" },
+        { command: "chrono", description: "Напоминания: дневник времени" },
         { command: "admin", description: "Статистика бота" },
         { command: "stats", description: "Краткий обзор" },
       ],
@@ -353,6 +415,11 @@ async function handleMessage(msg) {
     return;
   }
 
+  if (cmd === "chrono") {
+    await handleChronoCommand(msg, text);
+    return;
+  }
+
   const firstName = msg.from.first_name || "";
   if (!isStart) {
     const tipName = firstName ? `, ${firstName}` : "";
@@ -371,8 +438,101 @@ async function handleMessage(msg) {
   });
 }
 
+async function handleChronoCommand(msg, text) {
+  const parsed = parseChronoCommand(text);
+  const userId = msg.from.id;
+  const chatId = msg.chat.id;
+  if (parsed.type === "invalid") {
+    await api("sendMessage", {
+      chat_id: chatId,
+      text: "Напишите /chrono, чтобы включить или выключить. Окно — два часа, например /chrono 9 18. Начало раньше конца, не длиннее 16 часов.",
+      reply_markup: chronoMarkup(Boolean(getChronoSub(store, userId)?.enabled)),
+    });
+    return;
+  }
+  if (parsed.type === "on") {
+    upsertChronoSub(store, userId, chatId, { enabled: true });
+  } else if (parsed.type === "off") {
+    upsertChronoSub(store, userId, chatId, { enabled: false });
+  } else if (parsed.type === "window") {
+    upsertChronoSub(store, userId, chatId, {
+      enabled: true,
+      startHour: parsed.startHour,
+      endHour: parsed.endHour,
+    });
+  }
+  persist();
+  const reply = chronoReply(getChronoSub(store, userId));
+  await api("sendMessage", { chat_id: chatId, ...reply });
+}
+
+async function handleChronoCallback(cq) {
+  const userId = cq.from?.id;
+  const chatId = cq.message?.chat?.id;
+  const messageId = cq.message?.message_id;
+  if (!userId || !chatId) {
+    await api("answerCallbackQuery", { callback_query_id: cq.id });
+    return;
+  }
+  const turnOn = cq.data === "chrono:on";
+  const sub = upsertChronoSub(store, userId, chatId, { enabled: turnOn });
+  persist();
+  await api("answerCallbackQuery", {
+    callback_query_id: cq.id,
+    text: turnOn ? "Напоминания включены" : "Напоминания выключены",
+  });
+  const reply = chronoReply(sub);
+  if (messageId) {
+    const edited = await api("editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      ...reply,
+    });
+    if (edited.ok) return;
+  }
+  await api("sendMessage", { chat_id: chatId, ...reply });
+}
+
+async function sendDueReminders() {
+  const subs = store.chronoReminders;
+  if (!subs || typeof subs !== "object") return;
+  const now = new Date();
+  let changed = false;
+  for (const [userId, sub] of Object.entries(subs)) {
+    const due = dueReminder(sub, now);
+    if (!due) continue;
+    const res = await api("sendMessage", {
+      chat_id: sub.chatId,
+      text: due.text,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "Записать в дневник", web_app: { url: chronoAppUrl() } }],
+        ],
+      },
+    });
+    if (res.ok) {
+      markChronoSent(store, userId, due.mark);
+      changed = true;
+      console.log("chrono reminder sent", due.mark);
+      continue;
+    }
+    if (res.error_code === 403) {
+      sub.enabled = false;
+      recordBlocked(store, { id: Number(userId) }, true);
+      changed = true;
+      continue;
+    }
+    console.error("chrono reminder failed", res.description || res.error_code || "unknown");
+  }
+  if (changed) persist();
+}
+
 async function handleCallback(cq) {
   const data = cq.data || "";
+  if (data === "chrono:on" || data === "chrono:off") {
+    await handleChronoCallback(cq);
+    return;
+  }
   const uid = cq.from?.id;
   if (!isAdmin(uid)) {
     await api("answerCallbackQuery", { callback_query_id: cq.id, text: "Недоступно" });
@@ -529,6 +689,7 @@ async function loop() {
   await syncAdminCommands();
   for (;;) {
     try {
+      await sendDueReminders();
       const data = await api("getUpdates", {
         offset,
         timeout: 25,
