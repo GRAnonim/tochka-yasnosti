@@ -22,6 +22,7 @@ export type StatsSnapshot = {
   breathCount: number;
   idealDayCount: number;
   fiveWhysCount: number;
+  chronoCount: number;
   lastMood?: number;
 };
 
@@ -63,6 +64,7 @@ export function computeStats(
   let breathCount = 0;
   let idealDayCount = 0;
   let fiveWhysCount = 0;
+  let chronoCount = 0;
   let lastMood: number | undefined;
   for (const p of practices) {
     if (p.kind === "mood") {
@@ -76,6 +78,7 @@ export function computeStats(
     else if (p.kind === "breath") breathCount += 1;
     else if (p.kind === "ideal-day") idealDayCount += 1;
     else if (p.kind === "five-whys") fiveWhysCount += 1;
+    else if (p.kind === "chrono") chronoCount += 1;
   }
 
   return {
@@ -96,6 +99,7 @@ export function computeStats(
     breathCount,
     idealDayCount,
     fiveWhysCount,
+    chronoCount,
     lastMood,
   };
 }

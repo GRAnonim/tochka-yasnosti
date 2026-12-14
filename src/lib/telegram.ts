@@ -20,7 +20,10 @@ type TelegramWebApp = {
   themeParams?: Record<string, string>;
   colorScheme?: "light" | "dark";
   platform?: string;
-  initDataUnsafe?: { user?: { first_name?: string } };
+  initDataUnsafe?: {
+    user?: { first_name?: string };
+    start_param?: string;
+  };
   BackButton?: TelegramBackButton;
   safeAreaInset?: SafeAreaInset;
   contentSafeAreaInset?: SafeAreaInset;

@@ -17,6 +17,9 @@ import {
 } from "@/lib/summary";
 import { computeStats } from "@/lib/stats";
 import { StatsView } from "@/components/stats-view";
+import { ChronoPractice } from "@/components/chrono-practice";
+import { commitDay } from "@/lib/chrono";
+import { readPracticeStart } from "@/lib/start-param";
 import { emptyState, loadState, saveState, uid } from "@/lib/storage";
 import {
   applyTelegramSafeArea,
@@ -37,6 +40,7 @@ import type {
   AbcPractice,
   AppState,
   BreathDurationSec,
+  ChronoPractice as ChronoDay,
   DecisionChoice,
   Feeling,
   LifeFilter,
@@ -167,10 +171,14 @@ export function ClarityApp() {
   const [fiveSteps, setFiveSteps] = useState<string[]>([""]);
   const [fiveNeedNow, setFiveNeedNow] = useState("");
   const [favorites, setFavorites] = useState<MenuPracticeKey[]>([]);
+  const [chronoFocusDate, setChronoFocusDate] = useState<string | null>(null);
   const [lastDoneTitle, setLastDoneTitle] = useState("");
   const [lastDoneKey, setLastDoneKey] = useState<MenuPracticeKey | null>(null);
   const [exportNotice, setExportNotice] = useState("");
   const [tgNativeBack, setTgNativeBack] = useState(false);
+  const pendingStart = useRef<Screen | null>(null);
+  const startHandled = useRef(false);
+  const onboardedRef = useRef(false);
 
   const finishPractice = (key: MenuPracticeKey) => {
     setLastDoneTitle(PRACTICE_META[key]?.title ?? "Практика");
@@ -200,10 +208,28 @@ export function ClarityApp() {
     return hasDom ? fromDom : goalInputs;
   };
 
+  const finishIntro = () => {
+    const next = pendingStart.current;
+    pendingStart.current = null;
+    onboardedRef.current = true;
+    setScreen(next ?? "home");
+  };
+
   useEffect(() => {
     const loaded = loadState();
+    onboardedRef.current = loaded.onboardingDone;
     setState(loaded);
-    setScreen(loaded.onboardingDone ? "home" : "onboarding");
+    const start = readPracticeStart();
+    if (start) {
+      startHandled.current = true;
+      if (loaded.onboardingDone) setScreen(start);
+      else {
+        pendingStart.current = start;
+        setScreen("onboarding");
+      }
+    } else {
+      setScreen(loaded.onboardingDone ? "home" : "onboarding");
+    }
     if (!loaded.onboardingDone && loaded.goals.length > 0) {
       fillGoalInputs(loaded.goals);
     }
@@ -238,6 +264,19 @@ export function ClarityApp() {
             : "Браузерный режим",
       );
       if (wa.initData) reportAppOpen();
+      if (!startHandled.current) {
+        const late = readPracticeStart();
+        if (late) {
+          startHandled.current = true;
+          if (onboardedRef.current) {
+            setScreen((current) =>
+              current === "home" || current === "onboarding" ? late : current,
+            );
+          } else {
+            pendingStart.current = late;
+          }
+        }
+      }
     };
     syncTg();
     const t = window.setTimeout(syncTg, 800);
@@ -547,7 +586,23 @@ export function ClarityApp() {
     if (key === "breath") resetBreathDraft();
     if (key === "ideal-day") resetIdealDayDraft();
     if (key === "five-whys") resetFiveWhysDraft();
+    if (key === "chrono") setChronoFocusDate(null);
     setScreen(key);
+  };
+
+  const saveChronoDay = (day: ChronoDay) => {
+    const committed = commitDay(day);
+    setState((prev) => {
+      const rest = prev.practices.filter(
+        (entry) => !(entry.kind === "chrono" && entry.date === day.date),
+      );
+      const next = {
+        ...prev,
+        practices: committed ? [committed, ...rest] : rest,
+      };
+      saveState(next);
+      return next;
+    });
   };
 
   const startNew = (initialText?: string) => {
@@ -582,7 +637,7 @@ export function ClarityApp() {
     }
     setGoalError(null);
     persist({ ...state, goals, onboardingDone: true });
-    setScreen("home");
+    finishIntro();
   };
 
   const skipOnboarding = () => {
@@ -593,7 +648,7 @@ export function ClarityApp() {
     fillGoalInputs(goals);
     setGoalError(null);
     persist({ ...state, goals, onboardingDone: true });
-    setScreen("home");
+    finishIntro();
   };
 
   const chooseFilter = (filter: LifeFilter) => {
@@ -702,6 +757,7 @@ export function ClarityApp() {
     breath: "home",
     "ideal-day": "home",
     "five-whys": "home",
+    chrono: "home",
     "practice-log": "home",
     "practice-done": "home",
     "new-situation": "home",
@@ -1045,6 +1101,16 @@ export function ClarityApp() {
           />
         )}
 
+        {screen === "chrono" && (
+          <ChronoPractice
+            entries={state.practices.filter(
+              (entry): entry is ChronoDay => entry.kind === "chrono",
+            )}
+            focusDate={chronoFocusDate}
+            onSave={saveChronoDay}
+          />
+        )}
+
         {screen === "five-whys" && (
           <FiveWhysPracticeForm
             starting={fiveStarting}
@@ -1070,6 +1136,10 @@ export function ClarityApp() {
             onOpenWheel={(id) => {
               setActiveWheelId(id);
               setScreen("wheel-result");
+            }}
+            onOpenChrono={(date) => {
+              setChronoFocusDate(date);
+              setScreen("chrono");
             }}
             onExportAbcWord={async (id) => {
               const entry = state.practices.find(

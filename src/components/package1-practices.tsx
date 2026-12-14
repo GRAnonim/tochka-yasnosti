@@ -19,6 +19,7 @@ import {
   PracticeHeader,
   PracticeSave,
 } from "@/components/practice-ui";
+import { chronoJournalLine } from "@/lib/chrono";
 import {
   ACTIVITY_TAGS,
   EMOTION_TAGS,
@@ -640,18 +641,23 @@ function practiceSummary(entry: PracticeEntry): string {
     const d = entry as IdealDayPractice;
     return `${d.horizon}: ${d.smallStep}`;
   }
-  const f = entry as FiveWhysPractice;
-  return `${f.starting} → ${f.steps.length} «почему» · нужно: ${f.needNow}`;
+  if (entry.kind === "five-whys") {
+    const f = entry as FiveWhysPractice;
+    return `${f.starting} → ${f.steps.length} «почему» · нужно: ${f.needNow}`;
+  }
+  return chronoJournalLine(entry);
 }
 
 export function PracticeLog({
   entries,
   onOpenWheel,
+  onOpenChrono,
   onExportAbcWord,
   onExportAbcPdf,
 }: {
   entries: PracticeEntry[];
   onOpenWheel?: (id: string) => void;
+  onOpenChrono?: (date: string) => void;
   onExportAbcWord?: (id: string) => void | Promise<void>;
   onExportAbcPdf?: (id: string) => void;
 }) {
@@ -665,7 +671,8 @@ export function PracticeLog({
       ) : (
         <ul className="space-y-2">
           {entries.map((entry) => {
-            const clickable = entry.kind === "wheel" && onOpenWheel;
+            const openWheel = entry.kind === "wheel" && onOpenWheel;
+            const openChrono = entry.kind === "chrono" && onOpenChrono;
             const body = (
               <>
                 <p className="font-medium text-[var(--ink)]">
@@ -677,17 +684,27 @@ export function PracticeLog({
                 <p className="mt-1 text-xs text-[var(--ink-muted)]">
                   {formatPracticeDate(entry.createdAt)}
                   {entry.kind === "wheel" ? " · открыть круг" : ""}
+                  {entry.kind === "chrono" ? " · открыть день" : ""}
                 </p>
               </>
             );
             return (
               <li key={entry.id}>
-                {clickable ? (
+                {openWheel ? (
                   <button
                     type="button"
                     data-testid={`open-wheel-${entry.id}`}
                     className="w-full rounded-2xl bg-[var(--surface-strong)] px-3 py-3 text-left text-sm transition hover:border-[var(--accent)] border border-[var(--line)]"
                     onClick={() => onOpenWheel(entry.id)}
+                  >
+                    {body}
+                  </button>
+                ) : openChrono ? (
+                  <button
+                    type="button"
+                    data-testid={`open-chrono-${entry.id}`}
+                    className="w-full rounded-2xl bg-[var(--surface-strong)] px-3 py-3 text-left text-sm transition hover:border-[var(--accent)] border border-[var(--line)]"
+                    onClick={() => onOpenChrono(entry.date)}
                   >
                     {body}
                   </button>

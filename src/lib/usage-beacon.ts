@@ -13,6 +13,7 @@ const PRACTICE_SCREENS = new Set([
   "breath",
   "ideal-day",
   "five-whys",
+  "chrono",
   "new-situation",
 ]);
 
